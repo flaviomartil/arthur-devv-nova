@@ -402,8 +402,5 @@
     "extraNote": {
       "a": 1
     }
-  },
-  "migrations": {
-    "wallpaperRestore": true
   }
 }

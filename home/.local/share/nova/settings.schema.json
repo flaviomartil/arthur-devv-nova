@@ -50,8 +50,7 @@
     },
     "startup": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/startupEntry" } },
     "monitors": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/monitor" } },
-    "legacy": { "type": "object" },
-    "migrations": { "type": "object" }
+    "legacy": { "type": "object" }
   },
   "$defs": {
     "binding": {

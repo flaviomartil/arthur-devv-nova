@@ -378,67 +378,49 @@ class TestAT13AutoMigration(TempHome):
 
 
 class TestAT14WallpaperRestoreMigration(TempHome):
-    ENTRY = {"command": "nova-wallpaper restore", "shell": False}
-
     def startup_commands(self, settings):
         return [e["command"] for e in settings["startup"]]
 
-    def test_entry_added_once_after_nova_shell(self):
-        self.write(self.v2, {"startup": [{"command": "hypridle"}, {"command": "nova-shell"},
-                                         {"command": "swayosd-server"}]})
-        s, d = ns.load()
+    def test_v1_migration_adds_entry_after_nova_shell(self):
+        self.write(self.v1, {"startup": [
+            {"command": "hypridle"},
+            {"command": "nova-shell"},
+            {"command": "swayosd-server"},
+        ]})
+        s, d = ns.migrate()
         self.assertEqual(self.errors(d), [])
-        self.assertEqual(self.startup_commands(s),
-                         ["hypridle", "nova-shell", "nova-wallpaper restore", "swayosd-server"])
-        self.assertTrue(s["migrations"]["wallpaperRestore"])
-        self.assertFalse(next(e for e in s["startup"] if e["command"] == "nova-wallpaper restore")["shell"])
+        self.assertEqual(
+            self.startup_commands(s),
+            ["hypridle", "nova-shell", "nova-wallpaper restore", "swayosd-server"],
+        )
+        entry = next(e for e in s["startup"] if e["command"] == "nova-wallpaper restore")
+        self.assertFalse(entry["shell"])
         on_disk = json.loads(self.v2.read_text())
         self.assertEqual(self.startup_commands(on_disk), self.startup_commands(s))
-        again, d = ns.load()
-        self.assertEqual(self.errors(d), [])
-        self.assertEqual(self.startup_commands(again), self.startup_commands(s))
 
-    def test_no_change_when_already_present(self):
-        self.write(self.v2, {"startup": [{"command": "nova-shell"},
-                                         {"command": "nova-wallpaper restore", "shell": False}]})
-        s, d = ns.load()
+    def test_v1_migration_appends_entry_when_nova_shell_absent(self):
+        self.write(self.v1, {"startup": [{"command": "hypridle"}]})
+        s, d = ns.migrate()
+        self.assertEqual(self.errors(d), [])
+        self.assertEqual(self.startup_commands(s), ["hypridle", "nova-wallpaper restore"])
+
+    def test_v1_migration_no_duplicate_when_already_present(self):
+        self.write(self.v1, {"startup": [
+            {"command": "nova-shell"},
+            {"command": "nova-wallpaper restore"},
+        ]})
+        s, d = ns.migrate()
         self.assertEqual(self.errors(d), [])
         self.assertEqual(self.startup_commands(s), ["nova-shell", "nova-wallpaper restore"])
         self.assertEqual(self.startup_commands(s).count("nova-wallpaper restore"), 1)
-        self.assertTrue(s["migrations"]["wallpaperRestore"])
-        on_disk = json.loads(self.v2.read_text())
-        self.assertEqual(self.startup_commands(on_disk), ["nova-shell", "nova-wallpaper restore"])
-        before = self.v2.read_bytes()
-        ns.load()
-        self.assertEqual(self.v2.read_bytes(), before)
 
-    def test_user_removal_is_respected(self):
-        self.write(self.v2, {"startup": [{"command": "nova-shell"}], "migrations": {"wallpaperRestore": True}})
+    def test_existing_v2_without_entry_is_untouched_on_load(self):
+        self.write(self.v2, {"startup": [{"command": "nova-shell"}]})
         before = self.v2.read_bytes()
         s, d = ns.load()
         self.assertEqual(self.errors(d), [])
         self.assertNotIn("nova-wallpaper restore", self.startup_commands(s))
         self.assertEqual(self.v2.read_bytes(), before)
-
-    def test_migration_marks_v1_result_and_adds_entry(self):
-        self.write_v1_fixture()
-        s, _ = ns.migrate()
-        self.assertTrue(s["migrations"]["wallpaperRestore"])
-        self.assertIn("nova-wallpaper restore", self.startup_commands(s))
-        self.assertEqual(json.loads(self.v2.read_text())["migrations"], {"wallpaperRestore": True})
-
-    def test_v1_with_restore_entry_only_gets_flagged(self):
-        self.write(self.v1, {"startup": [{"command": "nova-wallpaper restore"}]})
-        s, _ = ns.migrate()
-        self.assertEqual(self.startup_commands(s), ["nova-wallpaper restore"])
-        self.assertTrue(s["migrations"]["wallpaperRestore"])
-
-    def test_unwritable_file_still_returns_migrated_settings(self):
-        self.write(self.v2, {"startup": [{"command": "nova-shell"}]})
-        with mock.patch.object(ns, "_atomic_write", side_effect=OSError("read-only disk")):
-            s, d = ns.load()
-        self.assertIn("nova-wallpaper restore", self.startup_commands(s))
-        self.assertTrue(any("migration" in x["message"] for x in d))
 
 
 class TestAT07Unconvertible(TempHome):
